@@ -18,6 +18,7 @@ import os
 import sys
 import urllib.request
 import uuid
+from datetime import datetime, timezone
 from pathlib import Path
 
 BASE = "https://api.woopsocial.com/v1"
@@ -83,6 +84,54 @@ def build_payload(post, media_ids):
     }
 
 
+
+def assert_future(post):
+    raw = post.get("scheduledFor", "")
+    try:
+        when = datetime.fromisoformat(raw.replace("Z", "+00:00"))
+    except ValueError:
+        raise SystemExit(f"Bad scheduledFor {raw!r}, nothing created")
+    if when <= datetime.now(timezone.utc):
+        raise SystemExit(f"scheduledFor {raw} is not in the future, nothing created")
+
+
+def find_schedule_type(obj):
+    if isinstance(obj, dict):
+        sched = obj.get("schedule")
+        if isinstance(sched, dict) and sched.get("type"):
+            return sched["type"]
+        for v in obj.values():
+            found = find_schedule_type(v)
+            if found:
+                return found
+    elif isinstance(obj, list):
+        for v in obj:
+            found = find_schedule_type(v)
+            if found:
+                return found
+    return None
+
+
+def verify_created(post_id, expected_for, key):
+    """Read the created post back. 2026-12-14: first batch post came back
+    PUBLISH_NOW despite a correct SCHEDULE_FOR_LATER payload, so never
+    trust the create response alone."""
+    _, resp = api("GET", f"/posts/{post_id}", key)
+    stype = find_schedule_type(resp)
+    print(f"verify postId={post_id} scheduleType={stype} expectedFor={expected_for}")
+    if stype and stype != "SCHEDULE_FOR_LATER":
+        # Try to pull it back if it has not gone out yet; ignore failure.
+        try:
+            api("DELETE", f"/posts/{post_id}", key)
+            print(f"verify: delete attempted for mis-scheduled post {post_id}")
+        except SystemExit:
+            print(f"verify: could not delete mis-scheduled post {post_id}")
+        raise SystemExit(
+            f"ABORT: post {post_id} was created as {stype}, not SCHEDULE_FOR_LATER. "
+            "Remaining posts NOT created. Check WoopSocial before re-running.")
+    return resp
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--mode", choices=["check", "validate", "schedule"], required=True)
@@ -109,6 +158,7 @@ def main():
 
     payloads = []
     for post in posts:
+        assert_future(post)
         files = list(post.get("mediaFiles", []))
         for url in post.get("mediaUrls", []):
             name = url.rsplit("/",1)[-1].split("?")[0] or "media.bin"
@@ -134,7 +184,7 @@ def main():
     for i, payload in enumerate(payloads):
         status, resp = api("POST", "/posts/validate", key, body=payload)
         print(f"validate[{i}] HTTP {status}: {json.dumps(resp)[:300]}")
-        if resp.get("valid") is False:
+        if resp.get("isValid") is False or resp.get("valid") is False:
             raise SystemExit(f"Post {i} failed validation, nothing created")
 
     if args.mode == "validate":
@@ -143,10 +193,14 @@ def main():
 
     results = []
     for i, payload in enumerate(payloads):
+        print(f"create[{i}] schedule={json.dumps(payload['schedule'])}")
         _, resp = api("POST", "/posts", key, body=payload)
-        results.append({"index": i, "postId": resp.get("id"),
+        post_id = resp.get("id")
+        print(f"scheduled[{i}] postId={post_id}")
+        if post_id:
+            verify_created(post_id, payload["schedule"]["scheduledFor"], key)
+        results.append({"index": i, "postId": post_id,
                         "socialAccountPosts": resp.get("socialAccountPosts")})
-        print(f"scheduled[{i}] postId={resp.get('id')}")
     Path("woopsocial-results.json").write_text(json.dumps(results, indent=2))
     print("Done. Results in woopsocial-results.json")
     print("Do NOT re-run schedule mode for this batch without checking "
