@@ -109,12 +109,20 @@ def main():
 
     payloads = []
     for post in posts:
+        files = list(post.get("mediaFiles", []))
+        for url in post.get("mediaUrls", []):
+            name = url.rsplit("/",1)[-1].split("?")[0] or "media.bin"
+            dest = manifest_path.parent / "media" / name
+            dest.parent.mkdir(exist_ok=True)
+            if not args.dry_run:
+                urllib.request.urlretrieve(url, dest)
+            files.append(f"media/{name}")
         if args.dry_run:
-            media_ids = [f"<media:{f}>" for f in post.get("mediaFiles", [])]
+            media_ids = [f"<media:{f}>" for f in files]
         else:
             media_ids = [
                 upload_media(manifest_path.parent / f, project_id, key)
-                for f in post.get("mediaFiles", [])
+                for f in files
             ]
         payloads.append(build_payload(post, media_ids))
 
