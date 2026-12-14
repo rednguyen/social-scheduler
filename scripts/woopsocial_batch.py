@@ -30,7 +30,7 @@ TIKTOK_DEFAULTS = {
     "allowStitch": False,
     "isYourBrand": False,
     "isBrandedContent": False,
-    "autoAddMusic": False,  # music is baked into our videos already
+    "autoAddMusic": True,  # TikTok picks commercial-library track (Suzy 2026-12-14); upload videos silent
 }
 
 
