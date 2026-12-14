@@ -3,14 +3,15 @@ on:
   workflow_dispatch:
     inputs:
       mode:
-        description: "check = read-only accounts, validate = dry check, schedule = create posts"
+        description: "check / validate / schedule"
         type: choice
         options: [check, validate, schedule]
         default: check
       manifest:
-        description: "Path to batch manifest JSON in this repo"
         type: string
         default: batch.json
+  push:
+    paths: ["batch.json"]
 permissions:
   contents: read
 jobs:
@@ -26,8 +27,8 @@ jobs:
           WOOPSOCIAL_API_KEY: ${{ secrets.WOOPSOCIAL_API_KEY }}
         run: >
           python scripts/woopsocial_batch.py
-          --mode "${{ inputs.mode }}"
-          --manifest "${{ inputs.manifest }}"
+          --mode "${{ inputs.mode || 'schedule' }}"
+          --manifest "${{ inputs.manifest || 'batch.json' }}"
       - name: Upload results
         if: inputs.mode == 'schedule'
         uses: actions/upload-artifact@v4
