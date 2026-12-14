@@ -1,0 +1,37 @@
+name: WoopSocial batch schedule
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "check = read-only accounts, validate = dry check, schedule = create posts"
+        type: choice
+        options: [check, validate, schedule]
+        default: check
+      manifest:
+        description: "Path to batch manifest JSON in this repo"
+        type: string
+        default: batch.json
+permissions:
+  contents: read
+jobs:
+  woopsocial:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Run WoopSocial batch
+        env:
+          WOOPSOCIAL_API_KEY: ${{ secrets.WOOPSOCIAL_API_KEY }}
+        run: >
+          python scripts/woopsocial_batch.py
+          --mode "${{ inputs.mode }}"
+          --manifest "${{ inputs.manifest }}"
+      - name: Upload results
+        if: inputs.mode == 'schedule'
+        uses: actions/upload-artifact@v4
+        with:
+          name: woopsocial-results
+          path: woopsocial-results.json
+          if-no-files-found: ignore
